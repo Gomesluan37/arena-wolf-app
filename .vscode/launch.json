@@ -1,0 +1,29 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Arena Wolf - App local",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "app.main",
+      "console": "externalTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Arena Wolf - Backend local",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": [
+        "app.api.main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8000",
+        "--reload"
+      ],
+      "console": "externalTerminal",
+      "justMyCode": true
+    }
+  ]
+}
