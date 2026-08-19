@@ -29,6 +29,15 @@ from app.services.whatsapp_service import (
 )
 from app.services.whatsapp_outbox_service import processar_whatsapp_outbox
 from app.services.whatsapp_ai_service import gerar_sugestao_resposta_whatsapp, get_openai_settings
+from app.services.wolf_lock_service import (
+    enfileirar_comando_seguranca,
+    listar_status_seguranca,
+    obter_proximo_comando_agente,
+    registrar_heartbeat_agente,
+    registrar_resultado_comando_agente,
+    validar_admin_api_token,
+    validar_agent_token,
+)
 
 app = FastAPI(
     title="Arena Wolf WhatsApp Backend",
@@ -62,6 +71,25 @@ class TelegramNewRentalAlertRequest(BaseModel):
 
 class TelegramDailyReportRequest(BaseModel):
     reference_date: str | None = None
+
+
+class WolfLockCommandRequest(BaseModel):
+    command: str
+    requested_by: str = "Sistema"
+    force: bool = False
+    payload: dict[str, object] | None = None
+
+
+class WolfAgentComputerRequest(BaseModel):
+    computer_name: str
+
+
+class WolfAgentCommandResultRequest(BaseModel):
+    computer_name: str
+    command_id: str
+    status: str
+    result: dict[str, object] | None = None
+    error: str | None = None
 
 
 telegram_scheduler_task: asyncio.Task | None = None
@@ -121,6 +149,108 @@ async def station_status(machine_name: str) -> dict[str, object]:
             detail=f"Falha ao consultar maquina: {exc}",
         ) from exc
     return {"status": "ok", **result}
+
+
+@app.get("/wolf-lock/security", response_class=JSONResponse)
+async def wolf_lock_security_status() -> dict[str, object]:
+    try:
+        return {"status": "ok", "items": listar_status_seguranca()}
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Falha ao listar seguranca Windows: {exc}",
+        ) from exc
+
+
+@app.post("/wolf-lock/security/{computer_name}/commands", response_class=JSONResponse)
+async def wolf_lock_queue_command(
+    computer_name: str,
+    payload: WolfLockCommandRequest,
+    x_wolf_admin_token: str | None = Header(default=None),
+) -> dict[str, object]:
+    try:
+        validar_admin_api_token(x_wolf_admin_token)
+        command = enfileirar_comando_seguranca(
+            computer_name,
+            payload.command,
+            requested_by=payload.requested_by,
+            payload=payload.payload,
+            force=payload.force,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Falha ao enfileirar comando Wolf Lock: {exc}",
+        ) from exc
+    return {"status": "ok", "command": command}
+
+
+@app.post("/wolf-lock/agent/heartbeat", response_class=JSONResponse)
+async def wolf_lock_agent_heartbeat(
+    payload: dict[str, object],
+    x_wolf_agent_token: str | None = Header(default=None),
+) -> dict[str, object]:
+    try:
+        validar_agent_token(x_wolf_agent_token)
+        row = registrar_heartbeat_agente(payload)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Falha no heartbeat Wolf Agent: {exc}",
+        ) from exc
+    return {"status": "ok", "security": row}
+
+
+@app.post("/wolf-lock/agent/next-command", response_class=JSONResponse)
+async def wolf_lock_agent_next_command(
+    payload: WolfAgentComputerRequest,
+    x_wolf_agent_token: str | None = Header(default=None),
+) -> dict[str, object]:
+    try:
+        validar_agent_token(x_wolf_agent_token)
+        command = obter_proximo_comando_agente(payload.computer_name)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Falha ao obter comando Wolf Agent: {exc}",
+        ) from exc
+    return {"status": "ok", "command": command}
+
+
+@app.post("/wolf-lock/agent/command-result", response_class=JSONResponse)
+async def wolf_lock_agent_command_result(
+    payload: WolfAgentCommandResultRequest,
+    x_wolf_agent_token: str | None = Header(default=None),
+) -> dict[str, object]:
+    try:
+        validar_agent_token(x_wolf_agent_token)
+        command = registrar_resultado_comando_agente(
+            computer_name=payload.computer_name,
+            command_id=payload.command_id,
+            status=payload.status,
+            result=payload.result,
+            error=payload.error,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Falha ao registrar resultado Wolf Agent: {exc}",
+        ) from exc
+    return {"status": "ok", "command": command}
 
 
 @app.get("/webhooks/whatsapp", response_class=PlainTextResponse)

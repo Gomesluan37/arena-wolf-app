@@ -35,6 +35,11 @@ from app.services.report_service import (
     gerar_financeiro_mensal, exportar_para_excel
 )
 from app.services.schema_compat import parse_datetime
+from app.services.wolf_lock_service import (
+    enfileirar_comando_seguranca,
+    ensure_security_row,
+    listar_status_seguranca,
+)
 
 MODO_SIMPLES = True
 
@@ -121,6 +126,8 @@ class DashboardApp(ctk.CTk):
         self.combo_tipo.set("Todos")
         self.combo_tipo.pack(side="left", padx=5)
 
+        pode_ver_relatorios = self.funcionario_atual.get("cargo") == "admin"
+
         botoes = ctk.CTkFrame(topo, fg_color="transparent")
         botoes.pack(side="right", padx=15, pady=10)
 
@@ -144,6 +151,17 @@ class DashboardApp(ctk.CTk):
         )
         btn_atualizar.pack(side="left", padx=6)
 
+        btn_seguranca = ctk.CTkButton(
+            botoes,
+            text="Seguranca Windows",
+            command=self.abrir_janela_seguranca_windows,
+            fg_color="#0f766e" if pode_ver_relatorios else "#475569",
+            hover_color="#0d5f59" if pode_ver_relatorios else "#475569",
+            state="normal" if pode_ver_relatorios else "disabled",
+            width=170
+        )
+        btn_seguranca.pack(side="left", padx=6)
+
         btn_gerenciar = ctk.CTkButton(
             botoes,
             text="Gerenciar Clientes",
@@ -166,8 +184,6 @@ class DashboardApp(ctk.CTk):
             btn_caixa.pack(side="left", padx=6)
 
         # Restrição administrativa nos relatórios
-        pode_ver_relatorios = self.funcionario_atual.get("cargo") == "admin"
-        
         btn_relatorios = ctk.CTkButton(
             botoes,
             text="📊 Relatórios",
@@ -2173,10 +2189,151 @@ def _dashboard_abrir_janela_maquina(self, maquina):
         entry_busca_cliente.focus()
 
 
+def _dashboard_abrir_janela_seguranca_windows(self):
+    if self.funcionario_atual.get("cargo") != "admin":
+        messagebox.showerror("Acesso negado", "Somente administradores podem controlar o Wolf Lock.")
+        return
+
+    janela = ctk.CTkToplevel(self)
+    janela.title("Seguranca Windows - Wolf Lock")
+    janela.geometry("980x680")
+    janela.configure(fg_color="#081225")
+    janela.grab_set()
+
+    topo = ctk.CTkFrame(janela, fg_color="#0b1730", corner_radius=12)
+    topo.pack(fill="x", padx=16, pady=16)
+
+    ctk.CTkLabel(
+        topo,
+        text="WOLF LOCK - Seguranca Windows",
+        font=ctk.CTkFont(size=20, weight="bold"),
+        text_color="white",
+    ).pack(side="left", padx=16, pady=14)
+
+    lbl_info = ctk.CTkLabel(
+        topo,
+        text="Fase 1: rollout limitado por WOLF_LOCK_TEST_MACHINE",
+        font=ctk.CTkFont(size=12),
+        text_color="#94a3b8",
+    )
+    lbl_info.pack(side="left", padx=10)
+
+    container = ctk.CTkScrollableFrame(janela, fg_color="#0f172a", corner_radius=12)
+    container.pack(fill="both", expand=True, padx=16, pady=(0, 16))
+
+    def nome_admin():
+        return self.funcionario_atual.get("nome") or self.funcionario_atual.get("usuario") or "Admin"
+
+    def carregar_linhas():
+        for widget in container.winfo_children():
+            widget.destroy()
+
+        try:
+            maquinas = [m for m in (self.maquinas_cache or []) if (m.get("tipo") or "").upper() == "PC"]
+            status_rows = {row["computer_name"].lower(): row for row in listar_status_seguranca()}
+            for maquina in maquinas:
+                ensure_security_row(maquina.get("nome") or "")
+            status_rows = {row["computer_name"].lower(): row for row in listar_status_seguranca()}
+        except Exception as exc:
+            ctk.CTkLabel(container, text=f"Erro ao carregar Wolf Lock: {exc}", text_color="#fca5a5").pack(pady=20)
+            return
+
+        if not maquinas:
+            ctk.CTkLabel(container, text="Nenhum PC encontrado.", text_color="#94a3b8").pack(pady=20)
+            return
+
+        header = ctk.CTkFrame(container, fg_color="transparent")
+        header.pack(fill="x", padx=8, pady=(8, 4))
+        for text, width in [
+            ("PC", 90),
+            ("Online", 80),
+            ("Usuario", 130),
+            ("Modo", 120),
+            ("USB", 80),
+            ("Politica", 120),
+            ("Ultima comunicacao", 160),
+        ]:
+            ctk.CTkLabel(header, text=text, width=width, anchor="w", text_color="#93c5fd").pack(side="left", padx=4)
+
+        for maquina in maquinas:
+            computer_name = maquina.get("nome") or ""
+            row = status_rows.get(computer_name.lower(), {})
+            online = row.get("status") == "online"
+            policy_status = row.get("policy_status") or "unknown"
+            modo = "CLIENTE" if row.get("client_mode") else "MANUTENCAO" if row.get("maintenance_mode") else "INCOMPLETO"
+            if policy_status == "incomplete":
+                modo = "INCOMPLETO"
+
+            linha = ctk.CTkFrame(container, fg_color="#111827", corner_radius=8)
+            linha.pack(fill="x", padx=8, pady=5)
+
+            cells = [
+                (computer_name, 90, "white"),
+                ("Online" if online else "Offline", 80, "#22c55e" if online else "#94a3b8"),
+                (row.get("current_user") or "-", 130, "#dbeafe"),
+                (modo, 120, "#22c55e" if modo == "CLIENTE" else "#f59e0b" if modo == "MANUTENCAO" else "#facc15"),
+                ("ON" if row.get("usb_storage_enabled") else "OFF", 80, "#22c55e" if row.get("usb_storage_enabled") else "#fca5a5"),
+                (row.get("installed_policy_version") or row.get("policy_version") or "-", 120, "#dbeafe"),
+                ((row.get("last_heartbeat") or "-")[:19].replace("T", " "), 160, "#94a3b8"),
+            ]
+            for text, width, color in cells:
+                ctk.CTkLabel(linha, text=text, width=width, anchor="w", text_color=color).pack(side="left", padx=4, pady=10)
+
+            def enviar(comando, pc=computer_name):
+                if comando == "RESTART_PC":
+                    if not messagebox.askyesno("Confirmar", f"Reiniciar {pc} em 10 segundos?"):
+                        return
+
+                def task():
+                    return enfileirar_comando_seguranca(pc, comando, requested_by=nome_admin())
+
+                def done(_result, error):
+                    if error:
+                        messagebox.showerror("Wolf Lock", str(error))
+                        return
+                    messagebox.showinfo("Wolf Lock", f"Comando {comando} enviado para {pc}.")
+                    carregar_linhas()
+
+                self._run_task(task, on_done=done)
+
+            acoes = ctk.CTkFrame(linha, fg_color="transparent")
+            acoes.pack(side="right", padx=8, pady=6)
+
+            botoes = [
+                ("Cliente", "CLIENT_MODE", "#16a34a"),
+                ("Manut.", "MAINTENANCE_MODE", "#f59e0b"),
+                ("Reaplicar", "APPLY_POLICIES", "#2563eb"),
+                ("USB ON", "ENABLE_USB_STORAGE", "#0f766e"),
+                ("USB OFF", "DISABLE_USB_STORAGE", "#b91c1c"),
+                ("Explorer", "RESTART_EXPLORER", "#475569"),
+                ("Reiniciar", "RESTART_PC", "#7f1d1d"),
+            ]
+            for texto, comando, cor in botoes:
+                ctk.CTkButton(
+                    acoes,
+                    text=texto,
+                    command=lambda c=comando, e=enviar: e(c),
+                    width=78,
+                    height=30,
+                    fg_color=cor,
+                ).pack(side="left", padx=2)
+
+    ctk.CTkButton(
+        topo,
+        text="Atualizar",
+        command=carregar_linhas,
+        fg_color="#2563eb",
+        width=110,
+    ).pack(side="right", padx=16)
+
+    carregar_linhas()
+
+
 DashboardApp._machine_visual = _dashboard_machine_visual
 DashboardApp.atualizar_cronometros = _dashboard_atualizar_cronometros
 DashboardApp._criar_card_maquina = _dashboard_criar_card_maquina
 DashboardApp.abrir_janela_maquina = _dashboard_abrir_janela_maquina
+DashboardApp.abrir_janela_seguranca_windows = _dashboard_abrir_janela_seguranca_windows
 
 
 def _executar_login():

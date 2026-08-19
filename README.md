@@ -84,6 +84,26 @@ TELEGRAM_DAILY_REPORT_ENABLED=true
 TELEGRAM_DAILY_REPORT_TIME=23:00
 ```
 
+Para ativar o Wolf Lock / Modo Cliente Windows:
+
+```dotenv
+WOLF_AGENT_TOKEN=gere-um-token-grande
+WOLF_ADMIN_API_TOKEN=gere-outro-token-grande
+WOLF_LOCK_TEST_MACHINE=PC 01
+WOLF_CLIENT_WINDOWS_USER=WOLF-CLIENTE
+WOLF_ADMIN_WINDOWS_USER=WOLF-ADMIN
+WOLF_SECURITY_POLICY_VERSION=1.0.0
+WOLF_AGENT_POLL_SECONDS=10
+```
+
+No PC cliente, instale o agente elevado:
+
+```powershell
+.\scripts\install-wolf-agent-task.ps1 -ProjectPath "C:\ArenaWolf\arena-wolf-app"
+```
+
+Documentacao completa: `docs/wolf_lock_phase1.md`.
+
 ## Diagnostico atual
 
 - O backend expoe `/`, `/health`, `/webhooks/whatsapp`, `/ai/whatsapp/reply-suggestion`, `/whatsapp/outbox/process` e rotas de Telegram.
@@ -92,6 +112,7 @@ TELEGRAM_DAILY_REPORT_TIME=23:00
 - O webhook de WhatsApp exige assinatura quando `WHATSAPP_APP_SECRET` esta configurado.
 - O schema do Supabase precisa estar atualizado com os arquivos em `schema/`.
 - No SQLite, 10 PCs e 3 PS5 sao criados automaticamente no primeiro uso.
+- O Wolf Lock Fase 1 cria status, fila de comandos e logs em `wolf_pc_security*`.
 
 ## Como ligar as maquinas cliente ao administrador
 

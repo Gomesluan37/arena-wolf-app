@@ -1,0 +1,2 @@
+"""Local Wolf Agent package."""
+

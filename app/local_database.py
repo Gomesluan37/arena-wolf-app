@@ -227,6 +227,62 @@ class LocalSQLiteClient:
                     deleted_at text
                 );
 
+                create table if not exists wolf_pc_security (
+                    id text primary key,
+                    machine_id text,
+                    computer_name text not null unique,
+                    current_user text,
+                    mode text not null default 'unknown',
+                    client_mode integer not null default 0,
+                    maintenance_mode integer not null default 0,
+                    usb_storage_enabled integer not null default 0,
+                    policy_version text,
+                    installed_policy_version text,
+                    policy_status text not null default 'unknown',
+                    protections_total integer not null default 0,
+                    protections_active integer not null default 0,
+                    last_policy_apply text,
+                    last_security_check text,
+                    last_heartbeat text,
+                    last_error text,
+                    status text not null default 'offline',
+                    criado_em text not null,
+                    atualizado_em text not null,
+                    deleted_at text
+                );
+
+                create table if not exists wolf_pc_security_commands (
+                    id text primary key,
+                    computer_name text not null,
+                    command text not null,
+                    status text not null default 'pending',
+                    requested_by text,
+                    requested_at text not null,
+                    started_at text,
+                    finished_at text,
+                    payload text,
+                    result text,
+                    error text,
+                    criado_em text not null,
+                    atualizado_em text not null,
+                    deleted_at text
+                );
+
+                create table if not exists wolf_pc_security_logs (
+                    id text primary key,
+                    computer_name text not null,
+                    current_user text,
+                    action text not null,
+                    origin text,
+                    policy_version text,
+                    success integer not null default 0,
+                    details text,
+                    error text,
+                    criado_em text not null,
+                    atualizado_em text not null,
+                    deleted_at text
+                );
+
                 create unique index if not exists clientes_usuario_unique_idx
                     on clientes (usuario)
                     where usuario is not null and deleted_at is null;
